@@ -67,7 +67,7 @@ class MainActivity : Activity() {
             send.type = "text/plain"
             send.putExtra(android.content.Intent.EXTRA_SUBJECT, "Dobby log")
             send.putExtra(android.content.Intent.EXTRA_TEXT, Logger.fullText())
-            startActivity(android.content.Intent.createChooser(send, "Envoyer le journal"))
+            startActivity(android.content.Intent.createChooser(send, "Share log"))
         }
 
         // Joystick gauche : x = lacet, y = gaz (haut = +)
@@ -83,30 +83,31 @@ class MainActivity : Activity() {
 
         swArm.setOnCheckedChangeListener { _, checked -> setArmed(checked) }
         // décollage/atterrissage envoyés même sans armer, pour les tests (hélices enlevées)
-        btnTakeoff.setOnClickListener { link?.takeoff(); toast("Décollage envoyé") }
-        btnLand.setOnClickListener { link?.land(); toast("Atterrissage envoyé") }
+        btnTakeoff.setOnClickListener {
+            if (link?.armed != true) toast("Arm first")
+            else android.app.AlertDialog.Builder(this)
+                .setTitle("Take off?")
+                .setMessage("Is the area clear?")
+                .setPositiveButton("Take off") { _, _ -> if (link?.armed == true) link?.takeoff() }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        btnLand.setOnClickListener { link?.land(); toast("Landing sent") }
         btnStop.setOnClickListener {
-            link?.setNeutral(); swArm.isChecked = false; setArmed(false); toast("ARRÊT D'URGENCE")
+            link?.setNeutral(); swArm.isChecked = false; setArmed(false); toast("Disarmed, sticks centred")
         }
         btnCam.setOnClickListener { camOn = !camOn; toggleCam(btnCam) }
 
         // Binding au Wi-Fi du drone : seulement sur Android 6+ (le J1 route déjà par le Wi-Fi).
         if (Build.VERSION.SDK_INT >= 23) requestWifi() else startLink()
-        listOf(R.id.btnT03, R.id.btnT04, R.id.btnT08, R.id.btnT0B, R.id.btnT11).forEach {
-    findViewById<Button>(it).visibility = android.view.View.GONE
-}
-btnTakeoff.setOnClickListener {
-    if (link?.armed != true) {
-        toast("Arm first")
-    } else {
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Take off?")
-            .setMessage("Is the area clear?")
-            .setPositiveButton("Take off") { _, _ -> if (link?.armed == true) link?.takeoff() }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-}
+
+        // Long press LOG to show or hide the log on screen
+        findViewById<Button>(R.id.btnLog).setOnLongClickListener {
+            txtLog.visibility = if (txtLog.visibility == android.view.View.VISIBLE)
+                android.view.View.GONE else android.view.View.VISIBLE
+            true
+        }
+
         ui.post(statusTick)
     }
 
@@ -117,13 +118,15 @@ btnTakeoff.setOnClickListener {
 
     private fun updateStatus() {
         val l = link
-        val armedTxt = if (l?.armed == true) "ARMÉ" else "DÉSARMÉ"
+        val armedTxt = if (l?.armed == true) "ARMED" else "DISARMED"
         val droneTxt = if (l != null && System.currentTimeMillis() - l.lastRxMs < 2000)
-            "Drone ✓ (${l.rxCount}, max ${l?.maxRx}o)" else "Drone ✗ pas de réponse"
-        val vidTxt = if (camOn) "   Vidéo: ${videoView.packetCount} paq, OK ${l?.rtpAcks ?: 0}, caméra ${l?.cameraReplies ?: 0}" else ""
-        val battTxt = if (l != null && l.batteryText.isNotEmpty()) "\n${l.batteryText}" else ""
-        val stateTxt = battTxt + if (l != null && l.stateText.isNotEmpty()) "\n${l.stateText}" else ""
-        txtStatus.text = "$armedTxt    $droneTxt$vidTxt$stateTxt"
+            "Drone connected" else "No drone"
+        val battTxt = if (l != null && l.batteryText.isNotEmpty())
+            "\n" + l.batteryText.replace("Batterie", "Battery").replace("hauteur", "height") else ""
+        val stateTxt = if (l != null && l.stateText.isNotEmpty())
+            "\n" + l.stateText.replace("Batterie faible (atterrissage)", "LOW BATTERY")
+                .replace("au sol", "On ground").replace("en vol", "Flying") else ""
+        txtStatus.text = "$armedTxt  |  $droneTxt$battTxt$stateTxt"
         txtLog.text = Logger.dump()
     }
 
@@ -146,7 +149,7 @@ btnTakeoff.setOnClickListener {
         link = DroneLink(wifi).also { it.start() }
         // Comme DoFun : le socket vidéo écoute dès la connexion, pour ne perdre aucun paquet.
         videoView.start()
-        toast("Liaison drone démarrée")
+        toast("Drone link started")
     }
 
     private fun setArmed(on: Boolean) {
@@ -159,16 +162,18 @@ btnTakeoff.setOnClickListener {
         // CAM lance (ou arrête) la poignée de main vidéo : start-RTP → OK du drone → 7D/04, 7D/11, 7D/03.
         link?.video = camOn
         Logger.log(if (camOn) "CAM activée" else "CAM désactivée")
-        if (camOn) { btnCam.text = "CAM ■"; toast("Demande vidéo envoyée") }
-        else btnCam.text = "CAM"
+        if (camOn) { btnCam.text = "CAMERA ■"; toast("Starting camera") }
+        else btnCam.text = "CAMERA"
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()
+
     override fun onPause() {
-    super.onPause()
-    findViewById<Switch>(R.id.swArm).isChecked = false
-    setArmed(false)
+        super.onPause()
+        findViewById<Switch>(R.id.swArm).isChecked = false
+        setArmed(false)
     }
+
     override fun onDestroy() {
         super.onDestroy()
         ui.removeCallbacks(statusTick)
