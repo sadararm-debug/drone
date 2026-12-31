@@ -95,7 +95,7 @@ object Protocol {
         val buf = ByteArray(9)
         buf[0] = 0xA0.toByte()
         buf[1] = 9
-        buf[2] = 0x7D
+        buf[2] = 0xE1.toByte()
         buf[3] = 0x01
         buf[4] = ((seq ushr 8) and 0xFF).toByte()
         buf[5] = (seq and 0xFF).toByte()
