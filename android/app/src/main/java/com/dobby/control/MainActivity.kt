@@ -92,7 +92,21 @@ class MainActivity : Activity() {
 
         // Binding au Wi-Fi du drone : seulement sur Android 6+ (le J1 route déjà par le Wi-Fi).
         if (Build.VERSION.SDK_INT >= 23) requestWifi() else startLink()
-
+        listOf(R.id.btnT03, R.id.btnT04, R.id.btnT08, R.id.btnT0B, R.id.btnT11).forEach {
+    findViewById<Button>(it).visibility = android.view.View.GONE
+}
+btnTakeoff.setOnClickListener {
+    if (link?.armed != true) {
+        toast("Arm first")
+    } else {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Take off?")
+            .setMessage("Is the area clear?")
+            .setPositiveButton("Take off") { _, _ -> if (link?.armed == true) link?.takeoff() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+}
         ui.post(statusTick)
     }
 
@@ -150,7 +164,11 @@ class MainActivity : Activity() {
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()
-
+    override fun onPause() {
+    super.onPause()
+    findViewById<Switch>(R.id.swArm).isChecked = false
+    setArmed(false)
+    }
     override fun onDestroy() {
         super.onDestroy()
         ui.removeCallbacks(statusTick)
