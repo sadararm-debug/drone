@@ -21,7 +21,7 @@
         android:background="#aa000000"
         android:textColor="#e7edf5"
         android:textSize="12sp"
-        android:text="DÉSARMÉ" />
+        android:text="DISARMED" />
 
     <!-- Journal (logs) -->
     <TextView
@@ -29,14 +29,16 @@
         android:layout_width="260dp"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_margin="8dp"
+        android:layout_marginTop="64dp"
+        android:layout_marginEnd="8dp"
         android:padding="6dp"
         android:background="#aa000000"
         android:textColor="#9fe8c8"
         android:textSize="9sp"
         android:fontFamily="monospace"
         android:maxLines="14"
-        android:text="journal…" />
+        android:visibility="gone"
+        android:text="log" />
 
     <!-- Joystick gauche -->
     <com.dobby.control.JoystickView
@@ -54,66 +56,49 @@
         android:layout_gravity="bottom|end"
         android:layout_margin="18dp" />
 
-    <!-- Contrôles centraux -->
     <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:orientation="vertical"
-        android:gravity="center">
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="top|end" android:layout_margin="8dp"
+        android:orientation="horizontal">
+        <Button android:id="@+id/btnCam"
+            android:layout_width="wrap_content" android:layout_height="48dp"
+            android:layout_marginStart="4dp" android:minWidth="64dp" android:text="CAMERA"
+            android:backgroundTint="#cc1f2a38" android:textColor="#ffffff" />
+        <Button android:id="@+id/btnLog"
+            android:layout_width="wrap_content" android:layout_height="48dp"
+            android:layout_marginStart="4dp" android:minWidth="64dp" android:text="LOG"
+            android:backgroundTint="#cc1f2a38" android:textColor="#ffffff" />
+    </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <Button android:id="@+id/btnCam"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:text="CAM"
-                android:backgroundTint="#1f2a38" android:textColor="#e7edf5" />
-            <Button android:id="@+id/btnTakeoff"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:text="Décoller"
-                android:backgroundTint="#14655d" android:textColor="#e7edf5" />
-            <Button android:id="@+id/btnLand"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:text="Atterrir"
-                android:backgroundTint="#8a6413" android:textColor="#e7edf5" />
-            <Button android:id="@+id/btnStop"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:text="STOP"
-                android:backgroundTint="#8a1f22" android:textColor="#e7edf5" />
-            <Button android:id="@+id/btnLog"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:text="LOG"
-                android:backgroundTint="#3a2a5a" android:textColor="#e7edf5" />
-        </LinearLayout>
-
-        <!-- Boutons de test des commandes de vol (module 0x7D) -->
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="4dp">
-            <Button android:id="@+id/btnT03" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:padding="4dp" android:text="7D03"
-                android:backgroundTint="#243244" android:textColor="#cfe" android:textSize="11sp" />
-            <Button android:id="@+id/btnT04" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:padding="4dp" android:text="7D04"
-                android:backgroundTint="#243244" android:textColor="#cfe" android:textSize="11sp" />
-            <Button android:id="@+id/btnT08" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:padding="4dp" android:text="7D08"
-                android:backgroundTint="#243244" android:textColor="#cfe" android:textSize="11sp" />
-            <Button android:id="@+id/btnT0B" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:padding="4dp" android:text="7D0B"
-                android:backgroundTint="#243244" android:textColor="#cfe" android:textSize="11sp" />
-            <Button android:id="@+id/btnT11" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minWidth="0dp" android:padding="4dp" android:text="7D11"
-                android:backgroundTint="#243244" android:textColor="#cfe" android:textSize="11sp" />
-        </LinearLayout>
-
+    <LinearLayout
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="16dp"
+        android:orientation="vertical" android:gravity="center">
         <Switch android:id="@+id/swArm"
+            android:layout_width="wrap_content" android:layout_height="48dp"
+            android:paddingStart="12dp" android:paddingEnd="12dp"
+            android:background="#aa000000"
+            android:text="ARM  " android:textColor="#ffffff" />
+        <LinearLayout
             android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Armer" android:textColor="#7d8b9c" />
+            android:layout_marginTop="8dp" android:orientation="horizontal">
+        <Button android:id="@+id/btnTakeoff"
+            android:layout_width="wrap_content" android:layout_height="48dp"
+            android:layout_marginStart="4dp" android:minWidth="64dp" android:text="TAKE OFF"
+            android:backgroundTint="#cc14655d" android:textColor="#ffffff" />
+        <Button android:id="@+id/btnLand"
+            android:layout_width="wrap_content" android:layout_height="48dp"
+            android:layout_marginStart="4dp" android:minWidth="64dp" android:text="LAND"
+            android:backgroundTint="#cc8a6413" android:textColor="#ffffff" />
+        <Button android:id="@+id/btnStop"
+            android:layout_width="wrap_content" android:layout_height="48dp"
+            android:layout_marginStart="4dp" android:minWidth="64dp" android:text="STOP"
+            android:backgroundTint="#ee8a1f22" android:textColor="#ffffff" />
+        </LinearLayout>
+        <Button android:id="@+id/btnT03" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+        <Button android:id="@+id/btnT04" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+        <Button android:id="@+id/btnT08" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+        <Button android:id="@+id/btnT0B" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+        <Button android:id="@+id/btnT11" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>
