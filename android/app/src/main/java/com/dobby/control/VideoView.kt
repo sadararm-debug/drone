@@ -128,6 +128,15 @@ if (p >= len) return
     /** nal = NAL unit brut (sans start code). */
     private fun emit(nal: ByteArray) {
         if (nal.isEmpty()) return
+        val z = 0.toByte()
+for (i in 1 until nal.size - 2) {
+    if (nal[i] == z && nal[i + 1] == z && nal[i + 2] == 1.toByte()) {
+        val end = if (nal[i - 1] == z) i - 1 else i
+        emit(nal.copyOfRange(0, end))
+        emit(nal.copyOfRange(i + 3, nal.size))
+        return
+    }
+}
         when (nal[0].toInt() and 0x1F) {
             7 -> { sps = nal; Logger.log("SPS reçu (${nal.size}o)"); tryConfigure() }
             8 -> { pps = nal; Logger.log("PPS reçu (${nal.size}o)"); tryConfigure() }
