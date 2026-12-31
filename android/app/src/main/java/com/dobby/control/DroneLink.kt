@@ -257,9 +257,9 @@ class DroneLink(private val wifi: Network?) {
     private fun onRtpAck(status: Int) {
         if (status == 1) {
             rtpAcks++
-            enqueue(Protocol.moduleCmd(0x7D, 0x04, nextSeq()))   // h()
-            enqueue(Protocol.moduleCmd(0x7D, 0x11, nextSeq()))   // i()
-            enqueue(Protocol.moduleCmd(0x7D, 0x03, nextSeq()))   // d()  (écran caméra ouvert)
+            enqueue(Protocol.moduleCmd(0xE1, 0x04, nextSeq()))   // h()
+            enqueue(Protocol.moduleCmd(0xE1, 0x11, nextSeq()))   // i()
+            enqueue(Protocol.moduleCmd(0xE1, 0x03, nextSeq()))   // d()  (écran caméra ouvert)
             if (rtpAcks <= 3) Logger.log("start-RTP ACCEPTÉ → envoi 7D/04, 7D/11, 7D/03")
         } else if (rtpAcks < 3) {
             Logger.log("start-RTP REFUSÉ, code $status")
