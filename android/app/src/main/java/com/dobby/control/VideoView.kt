@@ -1,21 +1,28 @@
 package com.dobby.control
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Network
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
+import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 
 /**
- * ZeroTech Dobby RTP/H.264 receiver & Android 16 low-latency MediaCodec decoder.
+ * ZeroTech Dobby RTP/H.264 receiver, Android 16 low-latency MediaCodec decoder,
+ * live Photo Snapshot (PixelCopy), and MP4 Video Recording (MediaMuxer).
  */
 class VideoView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
@@ -24,6 +31,8 @@ class VideoView @JvmOverloads constructor(
     var wifi: Network? = null
     @Volatile var packetCount = 0
     @Volatile var decodedFrames = 0
+    @Volatile var isRecording = false
+        private set
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
 
@@ -33,8 +42,19 @@ class VideoView @JvmOverloads constructor(
     private var configured = false
     private var sps: ByteArray? = null
     private var pps: ByteArray? = null
+    private var videoWidth = 1280
+    private var videoHeight = 720
     private var inFu = false
     private var errLogged = 0
+
+    // MP4 Recorder state
+    private var muxer: MediaMuxer? = null
+    private var muxTrack = -1
+    private var recFile: File? = null
+    private var waitingForKeyFrame = true
+    private var recStartUs = 0L
+    private var lastRecPtsUs = -1L
+    private var recordedFrames = 0
 
     private val codecLock = Any()
     private val START = byteArrayOf(0, 0, 0, 1)
@@ -60,6 +80,7 @@ class VideoView @JvmOverloads constructor(
 
     override fun surfaceDestroyed(h: SurfaceHolder) {
         surfaceReady = false
+        stopRecording()
         releaseCodec()
     }
 
@@ -81,7 +102,118 @@ class VideoView @JvmOverloads constructor(
         thread?.interrupt()
         try { socket?.close() } catch (_: Exception) {}
         socket = null
+        stopRecording()
         releaseCodec()
+    }
+
+    /** Captures the current live video frame into a Bitmap (Android 7–16). */
+    fun capturePhoto(onResult: (Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < 24 || !surfaceReady || width <= 0 || height <= 0) {
+            onResult(null)
+            return
+        }
+        val surface = holder.surface
+        if (surface == null || !surface.isValid) {
+            onResult(null)
+            return
+        }
+        try {
+            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            PixelCopy.request(
+                this,
+                bmp,
+                PixelCopy.OnPixelCopyFinishedListener { res ->
+                    if (res == PixelCopy.SUCCESS) {
+                        onResult(bmp)
+                    } else {
+                        bmp.recycle()
+                        onResult(null)
+                    }
+                },
+                Handler(Looper.getMainLooper())
+            )
+        } catch (_: Exception) {
+            onResult(null)
+        }
+    }
+
+    /** Starts recording the raw H.264 stream to a local MP4 file. */
+    fun startRecording(file: File): Boolean {
+        synchronized(codecLock) {
+            if (isRecording) return false
+            val s = sps ?: return false
+            val p = pps ?: return false
+            return try {
+                val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, videoWidth, videoHeight)
+                fmt.setByteBuffer("csd-0", ByteBuffer.wrap(START + s))
+                fmt.setByteBuffer("csd-1", ByteBuffer.wrap(START + p))
+                val m = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                val track = m.addTrack(fmt)
+                m.start()
+                muxer = m
+                muxTrack = track
+                recFile = file
+                waitingForKeyFrame = true
+                recStartUs = 0L
+                lastRecPtsUs = -1L
+                recordedFrames = 0
+                isRecording = true
+                Logger.log("REC started (${videoWidth}x${videoHeight})")
+                true
+            } catch (e: Exception) {
+                Logger.log("REC start ERROR: ${e.message}")
+                false
+            }
+        }
+    }
+
+    /** Stops recording and returns the completed MP4 file (or null if no frames). */
+    fun stopRecording(): File? {
+        synchronized(codecLock) {
+            if (!isRecording) return null
+            isRecording = false
+            val f = recFile
+            val frames = recordedFrames
+            try {
+                if (frames > 0) muxer?.stop()
+            } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
+            muxer = null
+            muxTrack = -1
+            recFile = null
+            Logger.log("REC stopped ($frames frames)")
+            return if (frames > 0) f else {
+                try { f?.delete() } catch (_: Exception) {}
+                null
+            }
+        }
+    }
+
+    private fun writeMuxerLocked(nal: ByteArray, isKey: Boolean) {
+        val m = muxer ?: return
+        if (muxTrack < 0) return
+        if (waitingForKeyFrame) {
+            if (!isKey) return
+            waitingForKeyFrame = false
+            recStartUs = System.nanoTime() / 1000L
+        }
+        try {
+            val data = START + nal
+            val nowUs = System.nanoTime() / 1000L
+            var ptsUs = nowUs - recStartUs
+            if (ptsUs <= lastRecPtsUs) ptsUs = lastRecPtsUs + 33_333L
+            lastRecPtsUs = ptsUs
+
+            val info = MediaCodec.BufferInfo()
+            info.offset = 0
+            info.size = data.size
+            info.presentationTimeUs = ptsUs
+            info.flags = if (isKey) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+            m.writeSampleData(muxTrack, ByteBuffer.wrap(data), info)
+            recordedFrames++
+        } catch (e: Exception) {
+            Logger.log("REC write ERROR: ${e.message}")
+        }
     }
 
     private fun releaseCodec() {
@@ -128,20 +260,19 @@ class VideoView @JvmOverloads constructor(
             }
         }
         try { sock.close() } catch (_: Exception) {}
+        stopRecording()
         releaseCodec()
     }
 
     private fun handleRtp(data: ByteArray, rawLen: Int) {
         if (rawLen < 13) return
 
-        // Handle optional RTP padding bit (0x20)
         var len = rawLen
         if (data[0].toInt() and 0x20 != 0) {
             val pad = data[rawLen - 1].toInt() and 0xFF
             if (pad in 1 until (rawLen - 12)) len -= pad
         }
 
-        // Skip RTP fixed header (12B) + CSRC + optional Header Extension (0x10)
         var p = 12 + (data[0].toInt() and 0x0F) * 4
         if (data[0].toInt() and 0x10 != 0) {
             if (p + 4 > len) return
@@ -156,7 +287,7 @@ class VideoView @JvmOverloads constructor(
                 inFu = false
                 emit(data.copyOfRange(p, len))
             }
-            nalType == 28 -> { // FU-A fragmentation
+            nalType == 28 -> {
                 if (p + 2 > len) return
                 val fuHeader = data[p + 1].toInt()
                 val startBit = (fuHeader and 0x80) != 0
@@ -186,7 +317,7 @@ class VideoView @JvmOverloads constructor(
                     emit(complete)
                 }
             }
-            nalType == 24 -> { // STAP-A aggregation
+            nalType == 24 -> {
                 inFu = false
                 var i = p + 1
                 while (i + 2 <= len) {
@@ -200,7 +331,6 @@ class VideoView @JvmOverloads constructor(
         }
     }
 
-    /** nal = raw NAL unit (without start code). Also splits embedded Annex-B start codes. */
     private fun emit(nal: ByteArray) {
         if (nal.isEmpty()) return
         val z = 0.toByte()
@@ -229,6 +359,9 @@ class VideoView @JvmOverloads constructor(
                     if (!configured) tryConfigureLocked()
                 }
             }
+            if (isRecording && (type == 5 || type == 1)) {
+                writeMuxerLocked(nal, type == 5)
+            }
             if (!configured) return
             val flags = if (type == 7 || type == 8) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
             feedLocked(START + nal, flags)
@@ -243,7 +376,7 @@ class VideoView @JvmOverloads constructor(
         val p = pps ?: return
 
         try {
-            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 1280, 720)
+            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, videoWidth, videoHeight)
             fmt.setByteBuffer("csd-0", ByteBuffer.wrap(START + s))
             fmt.setByteBuffer("csd-1", ByteBuffer.wrap(START + p))
             fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 262144)
@@ -255,7 +388,7 @@ class VideoView @JvmOverloads constructor(
             c.start()
             codec = c
             configured = true
-            Logger.log("MediaCodec configured OK (1280x720)")
+            Logger.log("MediaCodec configured OK")
         } catch (e: Exception) {
             if (errLogged < 3) {
                 errLogged++
@@ -290,11 +423,18 @@ class VideoView @JvmOverloads constructor(
                 when {
                     outIdx >= 0 -> {
                         c.releaseOutputBuffer(outIdx, true)
-                        if (decodedFrames == 0) Logger.log("Video DECODING OK (first frame rendered!)")
+                        if (decodedFrames == 0) Logger.log("Video DECODING OK")
                         decodedFrames++
                     }
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        Logger.log("Video output format: ${c.outputFormat}")
+                        val outFmt = c.outputFormat
+                        if (outFmt.containsKey(MediaFormat.KEY_WIDTH)) {
+                            videoWidth = outFmt.getInteger(MediaFormat.KEY_WIDTH)
+                        }
+                        if (outFmt.containsKey(MediaFormat.KEY_HEIGHT)) {
+                            videoHeight = outFmt.getInteger(MediaFormat.KEY_HEIGHT)
+                        }
+                        Logger.log("Video format: ${videoWidth}x${videoHeight}")
                     }
                     else -> break
                 }
@@ -308,7 +448,6 @@ class VideoView @JvmOverloads constructor(
     }
 }
 
-/** Shared state: last video packet timestamp */
 object VideoState {
     @Volatile var lastPktMs = 0L
 }
