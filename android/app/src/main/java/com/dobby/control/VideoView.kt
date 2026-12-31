@@ -89,7 +89,13 @@ class VideoView @JvmOverloads constructor(
     private fun handleRtp(data: ByteArray, len: Int) {
         if (len < 13) return
         // En-tête RTP : 12 octets (on suppose pas de CSRC ni d'extension).
-        val p = 12
+        var p = 12 + (data[0].toInt() and 0x0F) * 4
+if (data[0].toInt() and 0x10 != 0) {
+    if (p + 4 > len) return
+    val words = ((data[p + 2].toInt() and 0xFF) shl 8) or (data[p + 3].toInt() and 0xFF)
+    p += 4 + words * 4
+}
+if (p >= len) return
         val nalType = data[p].toInt() and 0x1F
         when {
             nalType in 1..23 -> emit(data.copyOfRange(p, len))
